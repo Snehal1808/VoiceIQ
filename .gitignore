@@ -1,0 +1,12 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.env
+.streamlit/secrets.toml
+data/
+outputs/
+*.wav
+*.mp3
+*.m4a
+.DS_Store

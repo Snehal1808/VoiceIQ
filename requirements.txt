@@ -1,0 +1,11 @@
+streamlit>=1.35
+faster-whisper>=1.0.3
+librosa>=0.10.2
+soundfile>=0.12.1
+numpy>=1.26
+transformers>=4.41
+torch>=2.2
+pyannote.audio>=3.1
+groq>=0.9
+# faster-whisper 1.2.1 is incompatible with PyAV 19.x
+av>=12,<19
