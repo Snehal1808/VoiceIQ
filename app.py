@@ -461,6 +461,19 @@ with st.sidebar:
     enable_summary = st.checkbox("Generate meeting summary", value=True)
     groq_key = st.text_input("Groq API key (optional)", type="password")
     st.caption("Credentials are used for this session only.")
+    with st.expander("Runtime diagnostics"):
+        from importlib.metadata import PackageNotFoundError, version
+
+        for package_name in ("torch", "torchaudio", "pyannote.audio", "numpy"):
+            try:
+                installed_version = version(package_name)
+            except PackageNotFoundError:
+                installed_version = "not installed"
+            st.caption(f"{package_name}: {installed_version}")
+        st.caption(
+            "After a dependency change, verify that these versions match "
+            "requirements.txt. The app process must be restarted to load new packages."
+        )
     st.caption(
         "CPU-friendly defaults: pyannote and Whisper are cached; Whisper uses a smaller "
         "search beam; emotion analysis starts off."
