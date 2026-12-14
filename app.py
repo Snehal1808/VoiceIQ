@@ -226,8 +226,17 @@ audio.addEventListener("timeupdate", () => {
 
 def render_speaker_analytics(result):
     st.subheader("Speaker analytics")
-    if not result.get("diarization_enabled"):
-        st.info("Enable speaker diarization to calculate speaker analytics.")
+    status = result.get("diarization_status", "disabled")
+    if status == "disabled":
+        st.info("Speaker diarization was disabled for this analysis.")
+        return
+    if status == "failed":
+        st.warning("Speaker diarization failed. The transcript is available, but speaker labels are unavailable.")
+        if result.get("diarization_error"):
+            st.caption(result["diarization_error"])
+        return
+    if status == "no_speakers_detected":
+        st.warning("The model ran but did not detect speaker turns. Try a clearer recording.")
         return
 
     speakers = result.get("speakers", [])
@@ -431,16 +440,31 @@ def render_ask_voiceiq(result, groq_key):
 
 with st.sidebar:
     st.header("Configuration")
+    hf_token = st.text_input(
+        "Hugging Face token",
+        type="password",
+        help=(
+            "Required for speaker separation. Accept both pyannote/speaker-diarization-3.1 "
+            "and pyannote/segmentation-3.0 model conditions."
+        ),
+    )
     enable_diarization = st.checkbox(
         "Enable speaker diarization",
-        value=False,
-        help="Requires a Hugging Face token and access to pyannote Community-1.",
+        value=True,
+        help="Enabled by default. Requires the Hugging Face token above.",
     )
-    enable_emotion = st.checkbox("Enable emotion classification", value=True)
+    enable_emotion = st.checkbox(
+        "Enable emotion classification",
+        value=False,
+        help="Optional and CPU-intensive. Enable only when vocal-expression labels are needed.",
+    )
     enable_summary = st.checkbox("Generate meeting summary", value=True)
-    hf_token = st.text_input("Hugging Face token (optional)", type="password")
     groq_key = st.text_input("Groq API key (optional)", type="password")
     st.caption("Credentials are used for this session only.")
+    st.caption(
+        "CPU-friendly defaults: pyannote and Whisper are cached; Whisper uses a smaller "
+        "search beam; emotion analysis starts off."
+    )
     st.caption("Set GROQ_MODEL in deployment secrets to override the default Groq model.")
 
 uploaded = st.file_uploader(
@@ -506,6 +530,27 @@ if result:
     col2.metric("Speakers", len(result.get("speakers", [])))
     col3.metric("Transcript segments", len(result.get("segments", [])))
     col4.metric("Language", str(metadata.get("language", "Unknown")).upper())
+
+    diarization_status = result.get("diarization_status", "disabled")
+    if diarization_status == "completed":
+        st.success(
+            f"Speaker separation completed: {len(result.get('speakers', []))} speaker(s) detected."
+        )
+        unassigned = int(result.get("unassigned_transcript_segments", 0))
+        if unassigned:
+            st.warning(
+                f"{unassigned} transcript segment(s) could not be matched to a speaker."
+            )
+    elif diarization_status == "failed":
+        st.warning(
+            "Speaker separation failed. VoiceIQ retained the transcript without speaker labels."
+        )
+        if result.get("diarization_error"):
+            st.caption(result["diarization_error"])
+    elif diarization_status == "no_speakers_detected":
+        st.warning("The diarization model ran but did not detect speaker turns.")
+    else:
+        st.info("Speaker separation was disabled for this analysis.")
 
     tabs = st.tabs([
         "Transcript & playback",
