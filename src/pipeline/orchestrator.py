@@ -10,8 +10,8 @@ from src.summarization.meeting_summary import summarize
 
 def analyze_audio(
     audio_path: str,
-    enable_diarization=False,
-    enable_emotion=True,
+    enable_diarization=True,
+    enable_emotion=False,
     enable_summary=True,
     hf_token=None,
     groq_api_key=None,
@@ -25,13 +25,21 @@ def analyze_audio(
         diarization_turns = []
         speaker_ids = []
         diarization_status = "disabled"
+        diarization_error = None
 
         if enable_diarization:
-            diarization_turns, speaker_ids = diarize(normalized_path, hf_token)
-            segments = assign_speakers(segments, diarization_turns)
-            diarization_status = (
-                "completed" if speaker_ids else "no_speakers_detected"
-            )
+            try:
+                diarization_turns, speaker_ids = diarize(normalized_path, hf_token)
+                segments = assign_speakers(segments, diarization_turns)
+                diarization_status = (
+                    "completed" if speaker_ids else "no_speakers_detected"
+                )
+            except Exception as exc:
+                # Keep ASR usable, but report the diarization failure explicitly.
+                diarization_status = "failed"
+                diarization_error = str(exc)
+                for segment in segments:
+                    segment["speaker"] = "Unknown"
 
         if enable_emotion:
             segments = predict_emotions_safely(audio, sr, segments)
@@ -136,6 +144,11 @@ def analyze_audio(
                 ),
             })
 
+        unassigned_transcript_segments = sum(
+            1 for segment in segments
+            if segment.get("speaker", "Unknown") == "Unknown"
+        )
+
         summary = summarize(segments, groq_api_key) if enable_summary else None
 
         return {
@@ -147,6 +160,8 @@ def analyze_audio(
             },
             "diarization_enabled": bool(enable_diarization),
             "diarization_status": diarization_status,
+            "diarization_error": diarization_error,
+            "unassigned_transcript_segments": unassigned_transcript_segments,
             "speakers": speakers,
             "total_detected_speech_time": round(total_detected_speech, 2),
             "total_speaking_turns": len(diarization_turns),
