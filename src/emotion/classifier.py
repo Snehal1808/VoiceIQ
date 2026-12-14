@@ -31,6 +31,7 @@ def get_classifier():
         _CLASSIFIER = pipeline(
             "audio-classification",
             model="superb/wav2vec2-base-superb-er",
+            device=-1,
         )
     return _CLASSIFIER
 
