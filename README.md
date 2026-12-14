@@ -1,27 +1,34 @@
 # VoiceIQ – Real-Time Speech Intelligence System
 
-VoiceIQ is a modular speech intelligence application combining automatic speech recognition, speaker diarization, vocal-expression classification and generative meeting analysis.
+VoiceIQ combines automatic speech recognition, speaker diarization, vocal-expression classification and meeting intelligence.
 
 ## Features
 
 - Upload WAV, MP3, M4A, OGG or FLAC recordings.
 - Timestamped transcription using faster-whisper.
-- Speaker diarization using pyannote Community-1.
-- Speaker statistics: speaking duration, percentage of detected speaker activity, turn count, average/longest turn duration and overlap events.
-- Speaker-wise emotion distribution and average emotion-model confidence.
-- Normalized emotion labels (for example, `neu` → `Neutral`, `ang` → `Angry`) with confidence percentages.
-- Interactive speaker-turn timeline and transcript player. Click a speaker turn or transcript segment to seek to that point; transcript lines highlight during playback.
-- LLM-generated executive summary, topics, key points, decisions, explicit action items, speaker contributions and unresolved questions through Groq.
-- Ask VoiceIQ: transcript-grounded question answering with timestamped speaker evidence. Without Groq, a local keyword-retrieval fallback displays matching passages.
+- Speaker diarization using the previously working pyannote `speaker-diarization-3.1` model.
+- Speaker statistics: speaking duration, participation percentage, turn counts and overlap events.
+- Optional emotion classification and speaker-wise emotion statistics.
+- Synchronized audio playback and timestamped transcript.
+- Meeting summaries, decisions and action items through Groq.
+- Ask VoiceIQ: transcript-grounded question answering with timestamped evidence.
 - Download structured JSON output.
 
-## Architecture
+## Deployment dependencies
 
-`Upload → FFmpeg normalization → faster-whisper → pyannote Community-1 → emotion classifier → analytics → Groq meeting intelligence / Ask VoiceIQ → Streamlit dashboard`
+VoiceIQ runs CPU inference on Streamlit Community Cloud. The requirements file therefore installs matched CPU-only wheels:
+
+- `torch==2.5.1+cpu`
+- `torchaudio==2.5.1+cpu`
+- `pyannote.audio==3.4.0`
+
+PyTorch 2.6 changed the default `torch.load` behavior to `weights_only=True`. Older pyannote 3.1 checkpoints may fail to load their metadata under that default. VoiceIQ pins PyTorch 2.5.1 rather than disabling checkpoint safety or forcing unrestricted pickle loading.
+
+Select **Python 3.12** in Streamlit Community Cloud's Advanced settings. Community Cloud does not let you change an existing app's Python version in place; changing Python requires deleting and redeploying the app. Keep the same repository, branch, entrypoint (`app.py`), custom subdomain and secrets when redeploying.
 
 ## Setup
 
-Python 3.10 or 3.11 is recommended for local development.
+Python 3.12 is recommended.
 
 ```bash
 python -m venv .venv
@@ -36,10 +43,24 @@ FFmpeg must be installed locally and available on PATH. Streamlit Community Clou
 ## Hugging Face speaker diarization setup
 
 1. Sign in to Hugging Face.
-2. Open https://huggingface.co/pyannote/speaker-diarization-community-1.
-3. Review and accept the gated-model conditions.
-4. Create a Fine-grained token with permission to read gated repositories you can access.
-5. Paste the token into VoiceIQ and enable speaker diarization.
+2. Accept the model conditions for BOTH repositories:
+   - https://huggingface.co/pyannote/speaker-diarization-3.1
+   - https://huggingface.co/pyannote/segmentation-3.0
+3. Create a Fine-grained token with permission to read gated repositories.
+4. Paste the token into the VoiceIQ sidebar.
+5. Speaker diarization is enabled by default. Upload a recording and select **Analyze recording**.
+
+Speaker IDs such as `SPEAKER_00` are anonymous clusters, not real-world names. Diarization quality can be affected by overlapping speech, noise and very short turns.
+
+## CPU-friendly settings
+
+- Whisper uses CPU INT8 inference, a beam size of 1 and one worker.
+- The Whisper model is reused after its first load.
+- The pyannote pipeline is cached for the current app process.
+- Emotion classification is optional and disabled by default because it adds another model and inference pass.
+- Set `VOICEIQ_CPU_THREADS` in the deployment environment to change the default of two CPU threads.
+
+These changes reduce CPU overhead but cannot guarantee that long recordings will never hit Streamlit Community Cloud resource limits. Start with a short recording when validating a new deployment.
 
 ## Groq meeting intelligence and Ask VoiceIQ
 
@@ -48,19 +69,9 @@ FFmpeg must be installed locally and available on PATH. Streamlit Community Clou
 3. Run the analysis again to generate an LLM meeting report.
 4. Open the Ask VoiceIQ tab to ask questions about the transcript.
 
-The default model is `llama-3.3-70b-versatile`. You can override it by setting `GROQ_MODEL` in your deployment environment.
+The default model is `llama-3.3-70b-versatile`. Override it with the `GROQ_MODEL` deployment environment variable.
 
-The LLM prompts instruct the model to use only the supplied transcript, avoid inventing owners or deadlines, and cite transcript segment IDs. The application validates evidence IDs before showing source passages.
-
-Without a Groq key, the meeting report is clearly marked as an extractive fallback and Ask VoiceIQ uses local transcript keyword retrieval.
-
-## Speaker analytics
-
-Speaker percentages are normalized over total detected speaker activity. Overlapping speech can mean this denominator differs from recording duration. Overlap events indicate simultaneous speech and are not automatically interpreted as interruptions.
-
-## Interactive playback limitation
-
-For browser-synchronized playback, VoiceIQ embeds recordings up to 12 MB in the interactive player. Larger recordings use Streamlit's standard audio player; the transcript and analytics remain available, but click-to-seek synchronization is disabled for those files.
+Without a Groq key, the meeting report uses an extractive fallback and Ask VoiceIQ uses local transcript keyword retrieval.
 
 ## Evaluation and limitations
 
@@ -70,6 +81,6 @@ For browser-synchronized playback, VoiceIQ embeds recordings up to 12 MB in the 
 - Summarization: factuality review and action-item precision/recall.
 - Speed: real-time factor (processing time / audio duration).
 
-Emotion labels are estimates of vocal expression, not measurements of a person's internal emotional state. Diarization can be less accurate with overlapping speech, background noise or very short turns. Use speaker-disjoint test sets for evaluation.
+Emotion labels are estimates of vocal expression, not measurements of a person's internal emotional state. Evaluate on held-out speaker-disjoint data before reporting performance.
 
 Do not commit API keys, private recordings, datasets or model weights.
