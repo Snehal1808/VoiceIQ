@@ -22,7 +22,7 @@ VoiceIQ runs CPU inference on Streamlit Community Cloud. The requirements file t
 - `torchaudio==2.5.1+cpu`
 - `pyannote.audio==3.4.0`
 
-PyTorch 2.6 changed the default `torch.load` behavior to `weights_only=True`. Older pyannote 3.1 checkpoints may fail to load their metadata under that default. VoiceIQ pins PyTorch 2.5.1 rather than disabling checkpoint safety or forcing unrestricted pickle loading.
+PyTorch 2.6 changed the default `torch.load` behavior to `weights_only=True`. Older pyannote 3.1 checkpoints include a `TorchVersion` metadata object. VoiceIQ narrowly allowlists this specific class during trusted model loading, while keeping restricted weights-only loading enabled. The requirements also pin PyTorch 2.5.1+cpu for a consistent runtime.
 
 Select **Python 3.12** in Streamlit Community Cloud's Advanced settings. Community Cloud does not let you change an existing app's Python version in place; changing Python requires deleting and redeploying the app. Keep the same repository, branch, entrypoint (`app.py`), custom subdomain and secrets when redeploying.
 
@@ -57,6 +57,7 @@ Speaker IDs such as `SPEAKER_00` are anonymous clusters, not real-world names. D
 - Whisper uses CPU INT8 inference, a beam size of 1 and one worker.
 - The Whisper model is reused after its first load.
 - The pyannote pipeline is cached for the current app process.
+- The Runtime diagnostics expander displays the installed PyTorch, torchaudio, pyannote.audio and NumPy versions so the actual deployed environment can be checked.
 - Emotion classification is optional and disabled by default because it adds another model and inference pass.
 - Set `VOICEIQ_CPU_THREADS` in the deployment environment to change the default of two CPU threads.
 
