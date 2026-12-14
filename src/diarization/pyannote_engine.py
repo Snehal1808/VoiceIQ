@@ -1,8 +1,29 @@
 import inspect
 import os
+from contextlib import nullcontext
 from functools import lru_cache
 
 MODEL_ID = "pyannote/speaker-diarization-3.1"
+
+
+def _checkpoint_safe_globals(torch):
+    """
+    Allowlist only TorchVersion while loading trusted pyannote checkpoints.
+
+    PyTorch 2.6 changed torch.load's default to weights_only=True. The older
+    pyannote 3.1 checkpoint stores torch.torch_version.TorchVersion metadata.
+    Allowlisting this specific string-like metadata class keeps weights-only
+    loading enabled; do not switch globally to weights_only=False.
+    """
+    serialization = getattr(torch, "serialization", None)
+    safe_globals = getattr(serialization, "safe_globals", None)
+    torch_version_module = getattr(torch, "torch_version", None)
+    torch_version_class = getattr(torch_version_module, "TorchVersion", None)
+
+    if callable(safe_globals) and torch_version_class is not None:
+        return safe_globals([torch_version_class])
+
+    return nullcontext()
 
 
 def _configure_torch():
@@ -45,7 +66,11 @@ def _load_pipeline(hf_token: str):
         auth_kwargs = {"use_auth_token": hf_token}
 
     try:
-        pipeline = Pipeline.from_pretrained(MODEL_ID, **auth_kwargs)
+        # pyannote 3.1's trusted checkpoint stores a TorchVersion metadata
+        # object. Keep PyTorch's restricted weights-only loader enabled and
+        # allowlist this one known class only for the duration of model loading.
+        with _checkpoint_safe_globals(torch):
+            pipeline = Pipeline.from_pretrained(MODEL_ID, **auth_kwargs)
         if hasattr(pipeline, "to"):
             pipeline.to(torch.device("cpu"))
         return pipeline
