@@ -1,20 +1,28 @@
 import inspect
+import os
+from functools import lru_cache
 
-MODEL_ID = "pyannote/speaker-diarization-community-1"
+MODEL_ID = "pyannote/speaker-diarization-3.1"
 
 
-def diarize(path: str, hf_token: str):
-    """
-    Run the current pyannote Community-1 speaker diarization pipeline.
+def _configure_torch():
+    """Limit PyTorch CPU parallelism for small hosted instances."""
+    import torch
 
-    Community-1 bundles its segmentation, embedding and PLDA assets in one
-    gated repository and is compatible with the current pyannote.audio stack.
-    """
-    if not hf_token:
-        raise ValueError(
-            "A Hugging Face token is required for speaker diarization. "
-            "Create a read token and accept the Community-1 model conditions."
-        )
+    thread_count = max(1, int(os.getenv("VOICEIQ_CPU_THREADS", "2")))
+    torch.set_num_threads(thread_count)
+    try:
+        torch.set_num_interop_threads(1)
+    except RuntimeError:
+        # PyTorch permits this setting only before inter-op work has started.
+        pass
+    return torch
+
+
+@lru_cache(maxsize=1)
+def _load_pipeline(hf_token: str):
+    """Load and reuse the 3.1 diarization pipeline for this app process."""
+    torch = _configure_torch()
 
     try:
         from pyannote.audio import Pipeline
@@ -23,7 +31,6 @@ def diarize(path: str, hf_token: str):
             "pyannote.audio is not installed. Check requirements.txt and redeploy."
         ) from exc
 
-    # Support both older and newer authentication keyword names.
     try:
         parameters = inspect.signature(Pipeline.from_pretrained).parameters
     except (TypeError, ValueError):
@@ -34,10 +41,20 @@ def diarize(path: str, hf_token: str):
     elif "use_auth_token" in parameters:
         auth_kwargs = {"use_auth_token": hf_token}
     else:
-        auth_kwargs = {"token": hf_token}
+        # pyannote.audio 3.x commonly uses use_auth_token.
+        auth_kwargs = {"use_auth_token": hf_token}
 
     try:
         pipeline = Pipeline.from_pretrained(MODEL_ID, **auth_kwargs)
+        if hasattr(pipeline, "to"):
+            pipeline.to(torch.device("cpu"))
+        return pipeline
+    except TypeError as exc:
+        raise RuntimeError(
+            "The installed pyannote.audio version rejected its authentication "
+            "argument. VoiceIQ pins pyannote.audio 3.4.0; check the deployment logs "
+            "and confirm that the new requirements finished installing."
+        ) from exc
     except Exception as exc:
         message = str(exc)
         lowered = message.lower()
@@ -46,63 +63,85 @@ def diarize(path: str, hf_token: str):
             "401", "403", "gated", "unauthorized", "forbidden"
         )):
             raise RuntimeError(
-                "Hugging Face denied access to pyannote/speaker-diarization-community-1. "
-                "Open https://huggingface.co/pyannote/speaker-diarization-community-1 "
-                "while signed in with the account that created your token, accept "
-                "the model conditions, and ensure your token has gated-repository "
-                "read access."
+                "Hugging Face denied access to pyannote/speaker-diarization-3.1. "
+                "Accept the conditions for BOTH model repositories while signed "
+                "in with the account that created your token: "
+                "https://huggingface.co/pyannote/speaker-diarization-3.1 and "
+                "https://huggingface.co/pyannote/segmentation-3.0. "
+                "The token must have gated-repository read access."
             ) from exc
 
         raise RuntimeError(
             f"Could not load the {MODEL_ID} diarization pipeline: {message}"
         ) from exc
 
-    try:
-        result = pipeline(path)
-    except Exception as exc:
-        raise RuntimeError(
-            f"Community-1 failed while processing the audio: {exc}"
-        ) from exc
 
-    # Community-1 may return a structured result containing speaker_diarization.
-    annotation = getattr(result, "speaker_diarization", result)
-
-    if not hasattr(annotation, "itertracks"):
+def _annotation_to_turns(annotation):
+    """Convert a pyannote Annotation into simple, serializable speaker turns."""
+    if annotation is None or not hasattr(annotation, "itertracks"):
         raise RuntimeError(
             "The diarization pipeline returned an unsupported output format. "
-            "Expected a pyannote Annotation or an object containing speaker_diarization."
+            "Expected a pyannote Annotation."
         )
 
     turns = []
-    speakers = set()
-
     for turn, _, speaker in annotation.itertracks(yield_label=True):
         speaker_id = str(speaker)
+        if not speaker_id:
+            continue
         turns.append({
             "start": float(turn.start),
             "end": float(turn.end),
             "speaker": speaker_id,
         })
-        speakers.add(speaker_id)
 
-    turns.sort(key=lambda item: (item["start"], item["end"]))
-    return turns, sorted(speakers)
+    return sorted(turns, key=lambda item: (item["start"], item["end"]))
+
+
+def diarize(path: str, hf_token: str):
+    """Run pyannote 3.1 and return speaker turns plus detected speaker IDs."""
+    if not hf_token:
+        raise ValueError(
+            "A Hugging Face token is required for speaker diarization. "
+            "Accept the 3.1 and segmentation-3.0 model conditions, then paste "
+            "a token with gated-model read access into the VoiceIQ sidebar."
+        )
+
+    pipeline = _load_pipeline(hf_token)
+    torch = _configure_torch()
+
+    try:
+        with torch.inference_mode():
+            result = pipeline(path)
+    except Exception as exc:
+        raise RuntimeError(
+            f"pyannote speaker-diarization-3.1 failed while processing audio: {exc}"
+        ) from exc
+
+    annotation = getattr(result, "speaker_diarization", result)
+    turns = _annotation_to_turns(annotation)
+    speaker_ids = sorted({turn["speaker"] for turn in turns})
+
+    return turns, speaker_ids
 
 
 def assign_speakers(segments, turns):
-    """Assign each transcript segment to the speaker with maximum time overlap."""
-    for seg in segments:
-        best_speaker, best_overlap = "Unknown", 0.0
+    """Assign each ASR segment to the speaker with maximum time overlap."""
+    for segment in segments:
+        start = float(segment["start"])
+        end = float(segment["end"])
+        best_speaker = "Unknown"
+        best_overlap = 0.0
 
         for turn in turns:
             overlap = max(
                 0.0,
-                min(seg["end"], turn["end"]) - max(seg["start"], turn["start"]),
+                min(end, float(turn["end"])) - max(start, float(turn["start"])),
             )
             if overlap > best_overlap:
                 best_overlap = overlap
                 best_speaker = turn["speaker"]
 
-        seg["speaker"] = best_speaker
+        segment["speaker"] = best_speaker
 
     return segments
