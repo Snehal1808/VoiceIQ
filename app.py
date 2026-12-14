@@ -5,7 +5,6 @@ import mimetypes
 import tempfile
 from pathlib import Path
 
-import pandas as pd
 import streamlit as st
 import streamlit.components.v1 as components
 
@@ -280,20 +279,23 @@ def render_speaker_analytics(result):
                 if confidence is not None:
                     st.caption(f"Average emotion confidence: {confidence * 100:.0f}%")
 
+    # Use native Streamlit elements instead of Altair/PyArrow-backed charts.
+    # This keeps the analytics tab usable on deployments with a broken Arrow wheel.
     st.markdown("**Speaking-time comparison**")
-    chart_data = pd.DataFrame([
-        {
-            "Speaker": speaker["speaker_id"],
-            "Speaking time (seconds)": speaker["estimated_speaking_time"],
-        }
-        for speaker in speakers
-    ])
-    st.bar_chart(
-        chart_data,
-        x="Speaker",
-        y="Speaking time (seconds)",
-        use_container_width=True,
+    max_speaking_time = max(
+        (float(speaker.get("estimated_speaking_time", 0.0)) for speaker in speakers),
+        default=0.0,
     )
+    for speaker in speakers:
+        speaking_time = max(
+            0.0, float(speaker.get("estimated_speaking_time", 0.0))
+        )
+        ratio = speaking_time / max_speaking_time if max_speaking_time > 0 else 0.0
+        st.markdown(
+            f"**{speaker['speaker_id']}** — {speaking_time:.1f}s "
+            f"({float(speaker.get('speaking_percentage', 0.0)):.1f}%)"
+        )
+        st.progress(min(max(ratio, 0.0), 1.0))
 
     if overlaps:
         st.markdown("**Overlapping speech events**")
@@ -301,26 +303,27 @@ def render_speaker_analytics(result):
             "These are simultaneous speech intervals. They are not automatically "
             "interpreted as interruptions."
         )
-        overlap_table = pd.DataFrame(overlaps)
-        st.dataframe(overlap_table, use_container_width=True, hide_index=True)
+        for event in overlaps:
+            speaker_names = ", ".join(
+                str(name) for name in event.get("speakers", [])
+            ) or "Unknown speakers"
+            st.write(
+                f"- {float(event.get('start', 0.0)):.2f}s–"
+                f"{float(event.get('end', 0.0)):.2f}s "
+                f"({float(event.get('duration', 0.0)):.2f}s): {speaker_names}"
+            )
     else:
         st.caption("No overlapping speech intervals were detected.")
 
-    emotion_rows = []
-    for speaker in speakers:
-        for emotion, count in speaker.get("emotion_distribution", {}).items():
-            emotion_rows.append({
-                "Speaker": speaker["speaker_id"],
-                "Emotion label": emotion.title(),
-                "Segments": count,
-            })
+    emotion_rows = [
+        (speaker["speaker_id"], emotion.title(), int(count))
+        for speaker in speakers
+        for emotion, count in speaker.get("emotion_distribution", {}).items()
+    ]
     if emotion_rows:
         st.markdown("**Vocal-expression distribution by speaker**")
-        st.dataframe(
-            pd.DataFrame(emotion_rows),
-            use_container_width=True,
-            hide_index=True,
-        )
+        for speaker_id, emotion_label, count in emotion_rows:
+            st.write(f"- **{speaker_id}** — {emotion_label}: {count} segment(s)")
 
 
 def render_summary(summary):
