@@ -70,7 +70,7 @@ These changes reduce CPU overhead but cannot guarantee that long recordings will
 3. Run the analysis again to generate an LLM meeting report.
 4. Open the Ask VoiceIQ tab to ask questions about the transcript.
 
-The default model is `llama-3.3-70b-versatile`. Override it with the `GROQ_MODEL` deployment environment variable.
+VoiceIQ uses `openai/gpt-oss-120b` by default, with automatic fallback to `openai/gpt-oss-20b` if the configured model returns a model-not-found/access error. Override the preferred model with the `GROQ_MODEL` deployment environment variable. The selected Groq models have published per-token pricing; check your Groq project billing and usage limits before sustained use. `llama-3.3-70b-versatile` was retired for free/developer-tier usage on 16 August 2026.
 
 Without a Groq key, the meeting report uses an extractive fallback and Ask VoiceIQ uses local transcript keyword retrieval.
 
