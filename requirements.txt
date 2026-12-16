@@ -2,7 +2,7 @@
 # Matched CPU wheels avoid downloading CUDA-enabled PyTorch packages.
 --extra-index-url https://download.pytorch.org/whl/cpu
 
-streamlit>=1.35,<2
+streamlit>=1.40,<2
 faster-whisper>=1.0.3
 librosa>=0.10.2
 soundfile>=0.12.1
