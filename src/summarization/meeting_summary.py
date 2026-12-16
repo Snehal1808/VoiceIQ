@@ -1,9 +1,8 @@
 import json
-import os
 import re
 
+from src.summarization.groq_utils import DEFAULT_MODEL, create_chat_completion
 
-DEFAULT_MODEL = os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile")
 MAX_CHUNK_CHARS = 16000
 
 
@@ -118,7 +117,8 @@ def _request_summary(client, model, transcript):
         "task, owner, deadline, evidence), speaker_contributions (array of "
         "objects with speaker and contribution), unresolved_questions (array of strings)."
     )
-    response = client.chat.completions.create(
+    response, used_model = create_chat_completion(
+        client,
         model=model,
         temperature=0.2,
         response_format={"type": "json_object"},
@@ -128,7 +128,9 @@ def _request_summary(client, model, transcript):
             {"role": "user", "content": "Analyze this transcript:\n\n" + transcript},
         ],
     )
-    return _normalize_summary(_parse_json(response.choices[0].message.content))
+    summary = _normalize_summary(_parse_json(response.choices[0].message.content))
+    summary["model"] = used_model
+    return summary
 
 
 def _fallback_summary(segments, warning=None):
