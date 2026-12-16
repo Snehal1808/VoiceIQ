@@ -483,32 +483,67 @@ with st.sidebar:
     )
     st.caption("Set GROQ_MODEL in deployment secrets to override the default Groq model.")
 
-uploaded = st.file_uploader(
-    "Upload an audio recording",
-    type=["wav", "mp3", "m4a", "ogg", "flac"],
+st.markdown("### Add an audio recording")
+input_mode = st.radio(
+    "Choose how to provide audio",
+    ["Record voice", "Upload audio"],
+    horizontal=True,
+    key="voiceiq_audio_source",
 )
 
-if uploaded:
-    audio_bytes = uploaded.getvalue()
-    file_fingerprint = hashlib.sha256(audio_bytes).hexdigest()
+audio_bytes = None
+audio_filename = None
+audio_mime = "audio/wav"
 
-    if st.session_state.get("voiceiq_file_fingerprint") != file_fingerprint:
-        st.session_state["voiceiq_file_fingerprint"] = file_fingerprint
+if input_mode == "Record voice":
+    st.caption(
+        "Record directly from your microphone. Your browser will ask for microphone "
+        "permission. VoiceIQ records at 16 kHz, which is suitable for speech recognition."
+    )
+    recording = st.audio_input(
+        "Record a voice message",
+        sample_rate=16000,
+        key="voiceiq_microphone_recording",
+    )
+    if recording is not None:
+        audio_bytes = recording.getvalue()
+        audio_filename = "microphone_recording.wav"
+        audio_mime = "audio/wav"
+else:
+    uploaded = st.file_uploader(
+        "Choose an audio recording",
+        type=["wav", "mp3", "m4a", "ogg", "flac"],
+        key="voiceiq_audio_file_upload",
+    )
+    if uploaded is not None:
+        audio_bytes = uploaded.getvalue()
+        audio_filename = Path(uploaded.name).name
+        audio_mime = mimetypes.guess_type(audio_filename)[0] or "audio/wav"
+
+if audio_bytes:
+    source_fingerprint = hashlib.sha256(
+        input_mode.encode("utf-8") + b":" + audio_filename.encode("utf-8") + b":" + audio_bytes
+    ).hexdigest()
+
+    if st.session_state.get("voiceiq_source_fingerprint") != source_fingerprint:
+        st.session_state["voiceiq_source_fingerprint"] = source_fingerprint
         st.session_state.pop("voiceiq_analysis_result", None)
         st.session_state.pop("voiceiq_audio_bytes", None)
         st.session_state["voiceiq_chat_history"] = []
 
-    st.audio(audio_bytes, format=mimetypes.guess_type(uploaded.name)[0] or "audio/wav")
+    st.audio(audio_bytes, format=audio_mime)
 
-    if st.button("Analyze recording", type="primary"):
-        suffix = Path(uploaded.name).suffix.lower() or ".wav"
+    if st.button("Analyze recording", type="primary", key="voiceiq_analyze_recording"):
+        suffix = Path(audio_filename).suffix.lower() or ".wav"
         audio_path = None
         try:
             with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
                 tmp.write(audio_bytes)
                 audio_path = tmp.name
 
-            with st.spinner("Analyzing audio. The first model run may take several minutes..."):
+            with st.spinner(
+                "Analyzing audio. The first model run may take several minutes..."
+            ):
                 result = analyze_audio(
                     audio_path,
                     enable_diarization=enable_diarization,
@@ -520,7 +555,7 @@ if uploaded:
 
             st.session_state["voiceiq_analysis_result"] = result
             st.session_state["voiceiq_audio_bytes"] = audio_bytes
-            st.session_state["voiceiq_filename"] = uploaded.name
+            st.session_state["voiceiq_filename"] = audio_filename
             st.session_state["voiceiq_chat_history"] = []
             st.success("Analysis completed")
         except Exception as exc:
@@ -529,12 +564,18 @@ if uploaded:
         finally:
             if audio_path:
                 Path(audio_path).unlink(missing_ok=True)
-
-elif st.session_state.get("voiceiq_file_fingerprint"):
-    st.session_state.pop("voiceiq_file_fingerprint", None)
-    st.session_state.pop("voiceiq_analysis_result", None)
-    st.session_state.pop("voiceiq_audio_bytes", None)
-    st.session_state["voiceiq_chat_history"] = []
+else:
+    # Clear a previous result when the selected recording is removed or the
+    # user switches to an input mode that has no recording selected yet.
+    if st.session_state.get("voiceiq_source_fingerprint"):
+        st.session_state.pop("voiceiq_source_fingerprint", None)
+        st.session_state.pop("voiceiq_analysis_result", None)
+        st.session_state.pop("voiceiq_audio_bytes", None)
+        st.session_state.pop("voiceiq_filename", None)
+        st.session_state["voiceiq_chat_history"] = []
+    st.info(
+        "Record a voice message above or select an audio file to begin analysis."
+    )
 
 result = st.session_state.get("voiceiq_analysis_result")
 if result:
