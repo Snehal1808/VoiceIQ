@@ -1,0 +1,4 @@
+[server]
+# Disable Streamlit's module/file watcher.
+# It introspects SpeechBrain lazy modules and can trigger optional Flair imports.
+fileWatcherType = "none"
