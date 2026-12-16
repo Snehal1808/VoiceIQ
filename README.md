@@ -4,7 +4,8 @@ VoiceIQ combines automatic speech recognition, speaker diarization, vocal-expres
 
 ## Features
 
-- Upload WAV, MP3, M4A, OGG or FLAC recordings.
+- Record voice directly in the browser using the microphone at 16 kHz.
+- Alternatively upload WAV, MP3, M4A, OGG or FLAC recordings.
 - Timestamped transcription using faster-whisper.
 - Speaker diarization using the previously working pyannote `speaker-diarization-3.1` model.
 - Speaker statistics: speaking duration, participation percentage, turn counts and overlap events.
@@ -28,7 +29,7 @@ Select **Python 3.12** in Streamlit Community Cloud's Advanced settings. Communi
 
 ## Setup
 
-Python 3.12 is recommended.
+Python 3.12 is recommended. Streamlit 1.40 or later is required for the built-in microphone recorder.
 
 ```bash
 python -m venv .venv
@@ -39,6 +40,15 @@ streamlit run app.py
 ```
 
 FFmpeg must be installed locally and available on PATH. Streamlit Community Cloud installs it from the root-level `packages.txt`.
+
+## Recording directly in VoiceIQ
+
+1. Select **Record voice** on the audio input selector.
+2. Allow microphone access when your browser asks.
+3. Record your message and stop the recording.
+4. Preview the captured audio, then select **Analyze recording**.
+
+The browser recorder returns a WAV file at 16 kHz and sends it through the same transcription, speaker diarization, optional emotion analysis and meeting-intelligence pipeline as an uploaded file. Microphone access requires a secure browser context (HTTPS) and user permission. You can still choose **Upload audio** at any time.
 
 ## Hugging Face speaker diarization setup
 
