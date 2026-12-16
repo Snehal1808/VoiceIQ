@@ -1,9 +1,7 @@
 import json
-import os
 import re
 
-
-DEFAULT_MODEL = os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile")
+from src.summarization.groq_utils import DEFAULT_MODEL, create_chat_completion
 
 STOP_WORDS = {
     "a", "an", "and", "are", "as", "at", "be", "but", "by", "can", "could",
@@ -121,7 +119,8 @@ def answer_question(question, segments, groq_api_key=None):
         from groq import Groq
 
         client = Groq(api_key=groq_api_key, timeout=90.0)
-        response = client.chat.completions.create(
+        response, used_model = create_chat_completion(
+            client,
             model=DEFAULT_MODEL,
             temperature=0.1,
             response_format={"type": "json_object"},
@@ -168,7 +167,7 @@ def answer_question(question, segments, groq_api_key=None):
         return {
             "answer": answer,
             "evidence": evidence,
-            "mode": "Groq LLM with transcript evidence",
+            "mode": f"Groq LLM ({used_model}) with transcript evidence",
         }
 
     except Exception as exc:
